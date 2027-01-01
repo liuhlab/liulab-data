@@ -19,7 +19,7 @@ class AccessionError(LabdataError, ValueError):
 
 
 class CredentialsError(LabdataError):
-    """NCBI or OpenAlex credentials are required but could not be resolved."""
+    """NCBI credentials are required but could not be resolved."""
 
 
 class EntrezError(LabdataError, RuntimeError):
@@ -45,8 +45,7 @@ class StoreNotConfiguredError(LabdataError):
 class NotAStoreError(LabdataError):
     """A folder is not a store: it has no store's marker file.
 
-    The markers are ``labdata-store.toml``, ``labdata-papers.toml`` and
-    ``labdata-ontologies.toml``.
+    The markers are ``labdata-store.toml`` and ``labdata-ontologies.toml``.
     """
 
 

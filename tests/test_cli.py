@@ -420,3 +420,19 @@ def test_failing_subcommand_prints_plain_traceback() -> None:
     assert proc.stderr.startswith("Traceback (most recent call last):")
     assert proc.stderr.rstrip().endswith("RuntimeError: boom")
     assert "\u256d" not in proc.stderr  # the top-left corner of Rich's traceback box
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["papers"],
+        ["papers", "daily"],
+        ["papers", "pmc-sync", "--root", "/tmp/papers"],
+    ],
+)
+def test_papers_cli_redirects_to_labpaper(argv: list[str]) -> None:
+    result = runner.invoke(cli_mod.app, argv)
+    assert result.exit_code == 0
+    lines = [line for line in result.output.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert "labpaper" in lines[0]

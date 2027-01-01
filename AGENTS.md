@@ -26,8 +26,8 @@ src/labdata/
   exceptions.py      LabdataError hierarchy
   _http.py, _rclone.py  the HTTP and rclone seams every client shares
   _slurm.py          the Slurm query seam (scontrol): does a lock's owner still run
-  _gcs.py            the GCS protocol every store shares: copy and restore; store/gcs.py,
-                       papers/copy.py and ontology/copy.py are its adapters
+  _gcs.py            the GCS protocol every store shares: copy and restore; store/gcs.py
+                       and ontology/copy.py are its adapters
   _paths.py          the path kinds every store declares (state, rebuildable, scratch)
   _root.py           a store's root: the argument, then its env variable, then its pointer
   _lock.py           the run lock: an owner record, inherited by the holder's steps, taken
@@ -62,24 +62,9 @@ src/labdata/
                        refresh.py + refresh.smk (the refresh DAG; runs from
                        a checkout, as it calls scripts/bulk/);
                        subset.py (a small store cut from one build to a
-                       list of Series; it only reads its source)
-  papers/            the paper store: paths.py (its top-level paths and their kinds);
-                       root.py (marker, pointer, lock, paper folders);
-                       tables.py (the four tables and the paper files they name:
-                       the only code that adds, replaces or removes rows,
-                       each with its file; saves all four or none; a load
-                       first finishes what a stopped step left);
-                       status.py (paper-status.json); lifecycle.py (each pass
-                       and copy under the lock; the only writer of
-                       paper-status.json); reader.py (PaperReader);
-                       sync.py (the monthly PMC sync), pubmed.py, openalex.py,
-                       pmc.py (the PMC bucket tier); ladder.py (the tier ladder;
-                       the only setter of a paper's status and tier fields);
-                       folder.py (internal to tables.py: writes, moves and
-                       deletes paper files; temp files);
-                       daily.py (quota, host links, manual queue); copy.py
-                       (GCS copy); job.py (the long-running paper job);
-                       subset.py (the papers a subset store links)
+                       list of Series; it only reads its source);
+                       link_feed.py (read-only paper link-feed adapter for
+                       labpaper over BuildReader's capped DuckDB connection)
   ontology/          the ontology store: paths.py (its paths and their kinds);
                        root.py (marker, init, the current-snapshots record,
                        switch, prune); vocabularies.py (one declaration per
@@ -145,10 +130,9 @@ slow and live lanes run in one process.
   seams: `sratools._run` (sra-tools/pigz), `geo.pipeline._run_snakemake` and
   `store.pipeline._run_snakemake` (Snakemake), `labdata._rclone.run` (rclone; both
   stores' copies and restores call it through `labdata._gcs`),
-  `papers.job._submit` (sbatch), `labdata._slurm.show_job` (scontrol) and `store.extract._popen` (rapidgzip/pigz). Tests mock the seams, never the real binaries.
+  `labdata._slurm.show_job` (scontrol) and `store.extract._popen` (rapidgzip/pigz). Tests mock the seams, never the real binaries.
 - **Robust and gentle on NCBI before fast.** To save time, never raise the E-utilities rate
   (`EUTILS_LIMITER` in `labdata.ncbi.entrez`) or the `ncbi` resource cap, or shorten a retry.
-- **The paper store reads no license field**: no table holds one and no step filters on one.
 - **Never repeat a full build.** The store gets one in each monthly refresh, one after the
   yearly SRA removal, and one at the end of a code change (`docs/agents/store-dev.md`).
 - **The store is location-agnostic.** Code takes its root from an argument, `LABDATA_STORE`
@@ -162,8 +146,8 @@ slow and live lanes run in one process.
   keeping the link busy while cores extract/compress. The store DAG adds a `mem_mb` resource:
   each step gets its share as `LABDATA_MEMORY_MB` and caps DuckDB and Ray inside it.
   `store.pipeline.drive` runs both store DAGs under the run lock.
-  Future pipelines follow this split. The paper job (ADR 0007) and the ontology update
-  (ADR 0014) are the exceptions: one process with a lock.
+  Future pipelines follow this split. The ontology update (ADR 0014) is the exception: one
+  process with a lock.
 - **Lazy, cached domain objects.** `Series(...)` is cheap; network happens on first
   property access (`functools.cached_property`), then cached.
 - **Accessions are validated at construction** and malformed input raises

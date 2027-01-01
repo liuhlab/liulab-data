@@ -381,21 +381,9 @@ a listed Series belongs to; add it to the list if you want it. `open_store("/pat
 opens the subset. Unlike a sample build, it copies rows and reads no raw file, so it has no
 `raw/` or `snapshots/` and cannot be refreshed: run the command again to change the list.
 
-To take the papers of those Series too, cut the paper store with the subset you just made:
-
-```bash
-labdata papers subset --from /path/to/papers --store /path/to/small --root /path/to/small-papers
-```
-
-It copies the rows and the files of each paper that a Series or BioProject in the subset
-links, and prints the papers, the files and the bytes. The full paper store is only read.
-The command stops with a message if the paper job is saving its tables at that moment; run
-it again then. Neither small store names a bucket, so no copy command run on one can reach
-the full stores' copies. To read both:
-
-```bash
-export LABDATA_STORE=/path/to/small LABDATA_PAPERS=/path/to/small-papers
-```
+To take the papers of those Series too, use `labpaper` (from `liulab-paper`) to export a
+subset of the paper store for the paper keys linked by your subset store. Neither small store
+names a bucket, so no copy command run on one can reach the full stores' copies.
 
 ## Go deeper
 

@@ -1,6 +1,6 @@
 """The kinds of path in a store root, which both stores declare: state, rebuildable or scratch.
 
-:mod:`labdata.store.paths` and :mod:`labdata.papers.paths` each declare their store's paths.
+:mod:`labdata.store.paths` and :mod:`labdata.ontology.paths` each declare their store's paths.
 """
 
 from __future__ import annotations

@@ -27,10 +27,10 @@ Take all five in order, and state each to the user in one line:
 1. **Held node.** The standing `labdata-dev` job runs on arc. Short commands and checks run
    inside it. If it is gone, resubmitting it is the run plan's first job.
 2. **rclone login.** The Google login lasts one day. `pixi run rclone lsd <copy_to>` lists
-   each store's place in GCS (`copy_to` in `labdata-store.toml`, `labdata-papers.toml` and
-   `labdata-ontologies.toml`). If it fails, ask the user to log in as
-   `docs/how-to/store-gcs.md` shows, and wait. A refresh or an ontology update with no login
-   ends `built`, not finalized, and the run stays open until the login and the copy.
+   each store's place in GCS (`copy_to` in `labdata-store.toml` and `labdata-ontologies.toml`).
+   If it fails, ask the user to log in as `docs/how-to/store-gcs.md` shows, and wait. A refresh
+   or an ontology update with no login ends `built`, not finalized, and the run stays open until
+   the login and the copy.
 3. **Code.** The refresh and the ontology update run the code in the repository folder
    they are submitted from ("Refresh the store" in `docs/how-to/store-run.md`). In that
    folder, if `git status --untracked-files=no` shows local changes, stop and ask the user.

@@ -210,7 +210,7 @@ def subset(source: Path, series: Iterable[str], root: Path, build_id: str | None
         shutil.rmtree(out, ignore_errors=True)
         tmp.rename(out)
     finally:
-        reader.connection.close()
+        reader.close()
         shutil.rmtree(tmp, ignore_errors=True)
 
     if not paths.MARKER.at(root).is_file():

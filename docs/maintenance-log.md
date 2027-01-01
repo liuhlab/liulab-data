@@ -1,9 +1,9 @@
 # Maintenance log
 
 Each maintenance run of the stores adds one entry here, newest first. A monthly run refreshes
-the GEO/SRA store, updates the ontology store and checks all three stores. A yearly run adds
-the heavy checks and removes withdrawn SRA records. The steps are in
-[Run the full download](how-to/store-run.md), [Run the paper store](how-to/papers-run.md) and
+the GEO/SRA store and updates the ontology store (paper store maintenance moved to `labpaper`).
+A yearly run adds the heavy checks and removes withdrawn SRA records. The steps are in
+[Run the full download](how-to/store-run.md) and
 [Run the ontology store](how-to/ontology-run.md).
 
 Each entry gives the build, the liulab-data commit the run used and the wall time against the
