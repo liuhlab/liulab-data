@@ -42,14 +42,6 @@
 
 ::: labdata.store.subset
 
-::: labdata.papers.root
-
-::: labdata.papers.tables
-
-::: labdata.papers.status
-
-::: labdata.papers.reader
-
-::: labdata.papers.subset
+::: labdata.store.link_feed
 
 ::: labdata.ontology

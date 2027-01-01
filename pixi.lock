@@ -11234,7 +11234,6 @@ packages:
 - pypi: ./
   name: liulab-data
   requires_dist:
-  - backports-zstd>=1.6
   - biopython>=1.83
   - duckdb>=1.5.6,<2
   - fastobo>=0.14.1,<0.15

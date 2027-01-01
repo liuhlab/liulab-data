@@ -1,16 +1,17 @@
 # How the stores work
 
-Three stores live on a work disk on the cluster. The GEO/SRA store keeps study metadata
-from NCBI. The paper store keeps the papers those studies link to. The ontology store keeps the
-vocabularies that sample labels name ids from. Google Cloud Storage (GCS) holds all three and is
-the source of truth. An update is done only once GCS holds it.
+Two stores live in `liulab-data` on a work disk on the cluster. The GEO/SRA store keeps study
+metadata from NCBI. The ontology store keeps the vocabularies that sample labels name ids from.
+The standalone `liulab-paper` (`labpaper`) package manages the paper store and reads linked
+papers from the GEO/SRA store through `labdata.store.paper_link_feed`. Google Cloud Storage
+(GCS) holds these stores and is the source of truth. An update is done only once GCS holds it.
 
 This page shows how data moves from its sources to GCS. Each colour in its diagrams means one
 thing: **the GEO/SRA store**{ .d-key .d-store }, **the paper store**{ .d-key .d-paper },
 **GCS**{ .d-key .d-gcs }, **a failure**{ .d-key .d-fail } and
-**an update or paper set aside**{ .d-key .d-idle }. To run a store, follow
-[Run the full download](store-run.md), [Copy the store to GCS](store-gcs.md),
-[Run the paper store](papers-run.md) or [Run the ontology store](ontology-run.md).
+**an update set aside**{ .d-key .d-idle }. To run a store, follow
+[Run the full download](store-run.md), [Copy the store to GCS](store-gcs.md) or
+[Run the ontology store](ontology-run.md).
 
 ## From the sources to GCS
 
@@ -82,35 +83,11 @@ When the run lock is held, the store asks Slurm whether the job that took it sti
 has ended, the next update takes the lock. If Slurm cannot tell, you confirm with
 `--owner-gone`.
 
-## The paper store climbs a ladder of sources
+## The GEO/SRA store feeds linked papers to `labpaper`
 
-The paper store fetches the papers that target GEO Series and held BioProjects link by PMID
-or DOI. It reads those links from the current GEO/SRA build, so a new build brings in new
-papers. Each paper waits on the first tier that can still serve it, cheapest first:
-
-<figure class="diagram">
---8<-- "docs/diagrams/paper-ladder.svg"
-<figcaption>Each paper climbs from the cheapest tier until one serves it.</figcaption>
-</figure>
-
-- A tier that has no copy, or fails, passes the paper on. Repeated server errors pass it on
-  too.
-- A paper published within the last 365 days waits for PMC and tries only the free tiers.
-- A retracted paper is skipped, whatever its state.
-- PMC gives the article XML, figures and supplements, where the other tiers give only a PDF.
-  When PMC later has a paper, the PMC sync saves its files and then deletes the other PDF.
-
-One long Slurm job, the paper job, runs two kinds of pass:
-
-- **The daily pass**, after 00:30 UTC: buy PDFs from OpenAlex within each account's daily
-  quota, try each publisher link once, then rewrite the manual queue.
-- **The PMC sync**, on the 3rd of each month and whenever a new GEO/SRA build becomes
-  current: take in new papers, look up their details, then fetch what changed in the PMC
-  bucket.
-
-Every pass takes the store's lock, checks that the work disk matches GCS, does its work and
-saves all four tables together. It ends with a copy to GCS. The paper job keeps two more jobs
-queued behind it, so a new one takes over when its time on Slurm runs out.
+The standalone `liulab-paper` (`labpaper`) package manages the paper store. `labdata.store`
+provides a read-only link feed (`paper_link_feed`) over `BuildReader` that gives `labpaper` the
+current build id and the PMIDs and DOIs linked by target GEO Series and held BioProjects.
 
 ## The ontology store keeps two snapshots of each vocabulary
 

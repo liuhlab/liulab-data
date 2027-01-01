@@ -13,7 +13,8 @@ import json
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import TracebackType
+from typing import TYPE_CHECKING, Any, Self
 
 import duckdb
 
@@ -167,6 +168,25 @@ class BuildReader:
                 },
             )
         return self._con
+
+    def close(self) -> None:
+        """Close the DuckDB connection if it has been opened."""
+        if self._con is not None:
+            self._con.close()
+            self._con = None
+
+    def __enter__(self) -> Self:
+        """Enter the reader context manager."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Close the DuckDB connection on exit."""
+        self.close()
 
     def records(self, accessions: Collection[str]) -> dict[str, Record]:
         """Return the held records among ``accessions``, without links.

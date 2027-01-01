@@ -36,28 +36,8 @@ Follow "Refresh the store" in `docs/how-to/store-run.md`.
 
 ## Paper store
 
-Follow `docs/how-to/papers-run.md`. The paper job does the work; these checks read what it did.
-
-1. **The new build's PMC sync.** Read `last_pmc_sync_build` in `paper-status.json`, in the
-   paper store root. When it names a build, the new build makes the PMC sync due: the paper
-   job starts it within a minute, once any pass already running ends, but never between 00:00
-   and 00:30 UTC. When it is empty, as in the first month after the job's deploy, only the
-   date rule applies: the sync starts on the 3rd, and this check waits for it. Probe the job
-   log in the sync's first minutes, then wait until `paper-status.json` shows
-   `last_pmc_sync_build` equal to the build ID recorded in the GEO/SRA status-record step, and
-   `last_pmc_sync_success` the day the sync ran. A failed sync shows `last_pass.outcome`
-   `failed`, and the job tries it again an hour later. Record the sync's counts from its line
-   in the job log, re-keyed papers and DOIs turned away among them, in the log entry.
-2. **Status record.** `paper-status.json`: `last_pass.outcome` is `success` and
-   `last_daily_success` is today (yesterday before 00:30 UTC). Record the `counts` by status in
-   the log entry.
-3. **GCS copy.** The routine check of "Check the copy", in `docs/how-to/papers-run.md`, passes:
-   `copy_pending` is `false`, `finalized` is `true`, and the copy record check reports 0
-   differences. If `copy_pending` is `true`, get the login (SKILL.md, preflight), run
-   `labdata papers copy` between passes, and read it again; the job also retries once an
-   hour. A job log that names `labdata papers restore` means a refusal: see
-   [Refusals](#refusals). No step here lists every file of the paper store: that section's full
-   check runs only to repair, with the user's yes.
+Paper store maintenance moved to the standalone `liulab-paper` (`labpaper`) package. Verify
+the paper store status via `labpaper status` after the new GEO/SRA build is current.
 
 ## Ontology store
 
@@ -104,11 +84,10 @@ Each update and each copy can refuse before it changes anything. The message nam
   node, where the check asks the process itself.
 - **The work disk is behind GCS.** The copy record on the disk is not the one in GCS, or the
   disk has none while GCS does. Stop and report: the fix is the restore the message names
-  (`labdata store restore`, `labdata papers restore` or `labdata ontology restore`, per
+  (`labdata store restore` or `labdata ontology restore`, per
   "Restore the store from GCS" in the how-to). A restore downloads out of GCS, so it needs a
   job in the run plan, and the user's yes past 1 GB. A GEO/SRA or ontology restore takes its
-  store's run lock, so it refuses while an update runs. For the paper store, stop the paper
-  job before the restore and start it after.
+  store's run lock, so it refuses while an update runs.
 - **GCS holds no copy record.** The message asks for `--full`. Stop and report; a full copy
   needs the user's yes.
 

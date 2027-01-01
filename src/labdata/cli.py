@@ -28,8 +28,6 @@ from labdata.ncbi.config import (
     save_credentials,
 )
 from labdata.ncbi.entrez import EntrezClient
-from labdata.papers.openalex import OpenAlex
-from labdata.papers.root import PaperStore
 from labdata.store import init_store, open_store, paths, save_pointer
 from labdata.store.changes import OVERLAP_DAYS
 from labdata.tenx import bamtofastq
@@ -66,11 +64,6 @@ store_app = typer.Typer(
     help="Configure, fetch into and build the shared record store.", no_args_is_help=True
 )
 app.add_typer(store_app, name="store")
-papers_app = typer.Typer(
-    help="Keep the paper store: the files and status of every linked paper.",
-    no_args_is_help=True,
-)
-app.add_typer(papers_app, name="papers")
 ontology_app = typer.Typer(
     help="Keep the ontology store: dated snapshots of the vocabularies readings name ids from.",
     no_args_is_help=True,
@@ -149,42 +142,17 @@ def store_configure(
     typer.echo(f"Saved store root {root} to {path}")
 
 
-@papers_app.command("init")
-def papers_init(
-    root: Path = typer.Argument(..., help="The paper store root; created if missing."),
-    copy_to: str = typer.Option("", help="rclone destination <remote>:<bucket>/<path>."),
-    drive_remote: str = typer.Option("", help="rclone remote of the Paperpile Drive."),
-    drive_folder: str = typer.Option("", help="Drive ID of the Paperpile folder."),
-) -> None:
-    """Make a paper store: write labdata-papers.toml and README.md, and point to it.
-
-    Refuses if the root already has a labdata-papers.toml, or if no GEO/SRA store opens
-    (LABDATA_STORE, then the pointer `labdata store configure` saves).
-    """
-    from labdata.papers import init_paper_store
-
-    try:
-        marker = init_paper_store(
-            root, copy_to=copy_to, drive_remote=drive_remote, drive_folder=drive_folder
-        )
-    except LabdataError as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-    typer.echo(f"Wrote {marker}")
-
-
-def _openalex_client() -> OpenAlex:
-    """Return the OpenAlex client paper steps use, with the configured accounts."""
-    from labdata.papers.openalex import OpenAlex, load_accounts
-
-    return OpenAlex(load_accounts())
-
-
-def _paper_transport() -> Transport:
-    """Return the HTTP transport paper steps download through."""
-    from labdata._http import HttpTransport
-
-    return HttpTransport()
+@app.command(
+    "papers",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    help="Paper management moved to `labpaper` (install `liulab-paper`); run `labpaper --help`.",
+)
+def papers_redirect(ctx: typer.Context) -> None:
+    """Print a one-line redirect to the standalone ``labpaper`` CLI."""
+    del ctx
+    typer.echo(
+        "Paper management moved to `labpaper` (install `liulab-paper`); run `labpaper --help`."
+    )
 
 
 def _ontology_transport() -> Transport:
@@ -205,291 +173,6 @@ def _vocab_files(pairs: list[str]) -> dict[str, Path]:
             raise typer.BadParameter(f"{name} is given twice", param_hint="--source")
         files[name] = Path(path)
     return files
-
-
-def _paper_setup(root: Path | None) -> tuple[PaperStore, EntrezClient, OpenAlex]:
-    """Open the paper store and its clients; a setup failure exits 1 with its message."""
-    from labdata.papers import open_paper_store
-
-    try:
-        return open_paper_store(root), _store_client(), _openalex_client()
-    except LabdataError as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-
-
-@papers_app.command("pmc-sync")
-def papers_pmc_sync(
-    root: Path | None = typer.Option(
-        None, help="Paper store root; default: LABDATA_PAPERS, then pointer."
-    ),
-    sample: float | None = typer.Option(
-        None, help="Take only this seeded share of the linked papers, e.g. 0.03; default: all."
-    ),
-    today: str | None = typer.Option(None, hidden=True, help="The pass date, YYYY-MM-DD."),
-) -> None:
-    """Take in the papers the current build links: IDs, PubMed details, OpenAlex, status.
-
-    Each paper is looked up at most once a month. Holds the paper store's lock, and then
-    copies to GCS what the store holds and GCS lacks; exits 1 while that copy is pending.
-    """
-    import time
-
-    from labdata.papers.lifecycle import pmc_sync
-
-    day = dt.date.fromisoformat(today) if today else dt.datetime.now(dt.UTC).date()
-    started = time.monotonic()
-    store, client, openalex = _paper_setup(root)
-    try:
-        report = pmc_sync(
-            store,
-            client=client,
-            openalex=openalex,
-            today=day,
-            transport=_paper_transport(),
-            sample=_fraction(sample),
-            log=lambda line: typer.echo(line, err=True),
-        )
-    except LabdataError as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-    typer.echo(f"{report.summary()} in {time.monotonic() - started:.0f} s")
-    for status, reasons in sorted(report.counts.items()):
-        each = ", ".join(f"{r or '-'}: {n}" for r, n in sorted(reasons.items()))
-        typer.echo(f"{status}: {each}")
-    typer.echo(f"NCBI: {client.traffic}")
-    typer.echo(f"OpenAlex: {openalex.traffic}")
-    _exit_if_pending(store)
-
-
-@papers_app.command("daily")
-def papers_daily(
-    root: Path | None = typer.Option(
-        None, help="Paper store root; default: LABDATA_PAPERS, then pointer."
-    ),
-    today: str | None = typer.Option(None, hidden=True, help="The pass date, YYYY-MM-DD."),
-) -> None:
-    """Spend today's OpenAlex quota, try free host links, and rewrite the manual queue.
-
-    A rerun the same day spends only the quota left. Holds the paper store's lock, and then
-    copies to GCS what the store holds and GCS lacks; exits 1 while that copy is pending.
-    """
-    from labdata.papers.daily import NBIB
-    from labdata.papers.lifecycle import daily
-
-    day = dt.date.fromisoformat(today) if today else dt.datetime.now(dt.UTC).date()
-    store, client, openalex = _paper_setup(root)
-    try:
-        report = daily(
-            store,
-            client=client,
-            openalex=openalex,
-            today=day,
-            transport=_paper_transport(),
-            log=lambda line: typer.echo(line, err=True),
-        )
-    except LabdataError as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-    fetched = ", ".join(f"{t}: {n}" for t, n in sorted(report.fetched.items())) or "none"
-    typer.echo(f"fetched today: {fetched}")
-    for email, n in sorted(report.quota.items()):
-        typer.echo(f"OpenAlex quota spent today by {email}: {n}")
-    for status, reasons in sorted(report.counts.items()):
-        each = ", ".join(f"{r or '-'}: {n}" for r, n in sorted(reasons.items()))
-        typer.echo(f"{status}: {each}")
-    typer.echo(f"manual queue: {report.queued} papers in {store.root / NBIB}")
-    _exit_if_pending(store)
-
-
-def _exit_if_pending(store: PaperStore) -> None:
-    """Exit 1 when the paper store's copy to GCS is still pending."""
-    from labdata.papers import read_status
-
-    if read_status(store.root).copy_pending:
-        typer.echo("the GCS copy is pending: the paper store is not finalized", err=True)
-        raise typer.Exit(1)
-
-
-@papers_app.command("copy")
-def papers_copy(
-    root: Path | None = typer.Option(
-        None, help="Paper store root; default: LABDATA_PAPERS, then pointer."
-    ),
-    to: str | None = typer.Option(
-        None, help="rclone destination <remote>:<bucket>/<path>; default: copy_to in the marker."
-    ),
-    full: bool = typer.Option(
-        False,
-        "--full",
-        help="Upload every file, listing both sides, and delete nothing: a first copy or a "
-        "repair. Refused on a disk that lacks many of the files the bucket holds.",
-    ),
-    accept_deletes: int = typer.Option(
-        0,
-        "--accept-deletes",
-        min=0,
-        help="Delete up to this many files that left the files table on purpose.",
-    ),
-) -> None:
-    """Send the paper store's changes since the last successful copy to a bucket with rclone.
-
-    Lists neither the paper folders nor the bucket. With no copy record, on the disk or in the
-    bucket, it does nothing and asks for --full. It refuses, exiting 1, when the work disk's
-    copy record is not the one in GCS (run `labdata papers restore`), when the files table is
-    missing or empty, or when it would delete more than a small share of the
-    copied files and more than --accept-deletes; with --full, when the disk lacks more than
-    that share of the files the bucket's copy record lists.
-    Sends paper-status.json last, marked finalized; leaves out hidden files. When rclone's
-    Google login has expired, it sets copy_pending in paper-status.json and exits 1; rerun
-    after `rclone config reconnect`.
-    Holds the paper store's lock.
-    """
-    from labdata.papers import open_paper_store
-    from labdata.papers.lifecycle import copy
-
-    try:
-        result = copy(open_paper_store(root), to, full=full, accept_deletes=accept_deletes)
-    except LabdataError as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-    if result.skipped:
-        typer.echo(result.message, err=True)
-        raise typer.Exit(1)
-    typer.echo(f"Copied the paper store to {result.destination}")
-
-
-@papers_app.command("restore")
-def papers_restore(
-    root: Path | None = typer.Option(
-        None, help="Paper store root, empty or behind GCS; default: LABDATA_PAPERS, then pointer."
-    ),
-    source: str | None = typer.Option(
-        None, "--from", help="rclone path <remote>:<bucket>/<path>; default: copy_to in the marker."
-    ),
-    accept_download: bool = typer.Option(
-        False, "--accept-download", help=f"Download more than {_ASK_ABOVE} without asking."
-    ),
-) -> None:
-    """Fill a work disk from GCS: the paper store as the copy record in GCS names it.
-
-    Downloads only what the disk lacks or holds differently, deletes the state files GCS no
-    longer holds and leaves hidden scratch files alone. It prints the download size and asks
-    before a large one; without a terminal it then needs --accept-download. Holds the paper
-    store's lock: stop the paper job first.
-    """
-    from labdata._root import resolve_root
-    from labdata.papers.copy import restore
-    from labdata.papers.root import PAPERS_ENV, pointer_path
-
-    where = _restore_root(resolve_root(root, PAPERS_ENV, pointer_path(), "papers"))
-    _restore(lambda ok: restore(where, source, approve=ok), where, accept_download)
-
-
-@papers_app.command("subset")
-def papers_subset(
-    source: Path = typer.Option(..., "--from", help="The source paper store's root; only read."),
-    store: Path = typer.Option(
-        ..., help="The small store `labdata store subset` made; its links choose the papers."
-    ),
-    root: Path = typer.Option(
-        ..., help="The new paper store root: an empty folder, or a subset for the same build."
-    ),
-) -> None:
-    """Cut a paper store down to the papers a small store's Series and BioProjects link.
-
-    Copies those papers' rows of all four tables and every file they name, with the account
-    column of attempts left empty. The source paper store is only read, under no lock: the
-    command refuses while it saves its tables, or when a table changes during the read. The
-    new marker names no copy target, and the per-user pointer file is left as it is: set
-    LABDATA_PAPERS to read the small paper store. Prints the papers, the files and the bytes
-    written.
-    """
-    from labdata.papers.subset import subset
-
-    try:
-        made = subset(source, store, root)
-    except (LabdataError, OSError) as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-    typer.echo(f"Cut the paper store to {made.root}")
-    typer.echo(f"papers: {made.papers}")
-    typer.echo(f"files: {made.files}")
-    typer.echo(f"Wrote {made.bytes} bytes")
-
-
-@papers_app.command("serve")
-def papers_serve(
-    root: Path | None = typer.Option(
-        None, help="Paper store root; default: LABDATA_PAPERS, then pointer."
-    ),
-    successor: Path | None = typer.Option(
-        None, help="Batch script of the next jobs, kept queued at start behind this one."
-    ),
-    until: str | None = typer.Option(
-        None, help="Stop at this UTC time, YYYY-MM-DDTHH:MM; default: run until stopped."
-    ),
-) -> None:
-    """Run the paper job: daily pass after 00:30 UTC, PMC sync on the 3rd and on a new build.
-
-    Each pass reads the OpenAlex accounts afresh, so saved accounts count from the next pass.
-    Runs only what paper-status.json shows is due, one pass at a time. Every pass ends with
-    the GCS copy, and an idle tick retries a pending copy once an hour. Inside a
-    Slurm job, with --successor, it first keeps jobs queued behind
-    this one, each with --dependency=afterany on the jobs before it.
-    """
-    import os
-
-    from labdata.papers import open_paper_store
-    from labdata.papers.job import serve
-
-    stop = dt.datetime.fromisoformat(until).replace(tzinfo=dt.UTC) if until else None
-    try:
-        store = open_paper_store(root)
-        # A job that cannot open the GEO/SRA store ends here, not at each pass.
-        store.store  # noqa: B018
-        client = _store_client()
-    except LabdataError as err:
-        typer.echo(str(err), err=True)
-        raise typer.Exit(1) from err
-    serve(
-        store,
-        client=client,
-        openalex=_openalex_client,
-        transport=_paper_transport(),
-        clock=lambda: dt.datetime.now(dt.UTC),
-        until=stop,
-        job_id=os.environ.get("SLURM_JOB_ID"),
-        successor=str(successor.expanduser().absolute()) if successor else None,
-        log=lambda line: typer.echo(line, err=True),
-    )
-
-
-@papers_app.command("configure")
-def papers_configure() -> None:
-    """Save the OpenAlex accounts the daily pass spends: one key and email per account.
-
-    Prompts for each account in turn; a blank email ends the list. Replaces the saved
-    accounts. ``OPENALEX_API_KEYS`` (``key:email`` pairs, comma-separated) overrides the file.
-    """
-    from labdata.papers.openalex import Account, save_accounts
-
-    accounts = []
-    while True:
-        n = len(accounts) + 1
-        email = typer.prompt(
-            f"Account {n} email (blank to finish)", default="", show_default=False
-        ).strip()
-        if not email:
-            break
-        key = typer.prompt(f"Account {n} API key", hide_input=True).strip()
-        accounts.append(Account(key, email))
-    if not accounts:
-        typer.echo("No accounts given; nothing saved.", err=True)
-        raise typer.Exit(1)
-    path = save_accounts(accounts)
-    emails = ", ".join(a.email for a in accounts)
-    typer.echo(f"Saved {len(accounts)} OpenAlex accounts ({emails}) to {path}")
 
 
 @ontology_app.command("init")
